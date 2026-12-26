@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Pulse — Financial Dashboard</title>
+<meta name="theme-color" content="#0d366b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root { color-scheme: light; --page:#f9f9f9; --surface:#fff; --ink:#191919; --ink2:#666; --grid:#e7e7e7; --axis:#c2c2c2; --ring:rgba(11,11,11,.1);
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --up:#006c10; --down:#c22f30; }
+:root[data-theme="dark"] { color-scheme: dark; --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --axis:#474747; --ring:rgba(255,255,255,.1);
+  --s1:#338ced; --s2:#e76624; --s3:#00a888; --up:#53c556; --down:#eb6263; }
+* { box-sizing: border-box; }
+body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--page); color:var(--ink); }
+h1,h2,p { margin:0; } h1 { font-size:1.35rem; } h2 { font-size:1rem; }
+button,input { font:inherit; color:inherit; }
+button { cursor:pointer; background:var(--surface); border:1px solid var(--ring); border-radius:8px; padding:.35rem .75rem; }
+button[aria-pressed="true"] { background:var(--s1); border-color:var(--s1); color:#fff; }
+:focus-visible { outline:3px solid var(--s1); outline-offset:2px; }
+header,main { max-width:1280px; margin:auto; padding:1rem; }
+header { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; justify-content:space-between; }
+.row { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
+.muted { color:var(--ink2); font-size:.8125rem; }
+.panel { background:var(--surface); border:1px solid var(--ring); border-radius:12px; padding:1rem; min-width:0; }
+.tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:.75rem; margin-bottom:1rem; }
+.tile { text-align:left; padding:.75rem; border-radius:12px; }
+.tile.selected { border:2px solid var(--s1); }
+.tile b { display:block; font-size:1.25rem; }
+.tile svg { width:100%; height:32px; display:block; }
+.up { color:var(--up); } .down { color:var(--down); }
+.grid { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:1rem; margin-bottom:1rem; }
+@media (max-width:880px) { .grid { grid-template-columns:minmax(0,1fr); } }
+.head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.5rem; margin-bottom:.5rem; }
+#chart { position:relative; touch-action:pan-y; }
+#chart svg { width:100%; display:block; }
+#chart text { fill:var(--ink2); font-size:11px; }
+#tip { position:absolute; top:4px; pointer-events:none; background:var(--surface); border:1px solid var(--axis); border-radius:8px; padding:.35rem .6rem; font-size:.8125rem; white-space:nowrap; }
+.key { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; }
+.bar { display:grid; grid-template-columns:7rem 1fr 4.5rem; gap:.5rem; align-items:center; border:0; width:100%; padding:2px 0; text-align:left; font-size:.8125rem; }
+.track { position:relative; height:12px; }
+.track::before { content:""; position:absolute; left:50%; top:-3px; bottom:-3px; border-left:1px solid var(--axis); }
+.fill { position:absolute; top:0; height:100%; }
+.scroll { overflow-x:auto; max-height:420px; overflow-y:auto; }
+table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+th,td { text-align:right; padding:.4rem .5rem; border-bottom:1px solid var(--grid); white-space:nowrap; }
+th:nth-child(2),td:nth-child(2) { text-align:left; }
+th button,td button { border:0; background:none; padding:0; }
+td button[aria-pressed="true"] { background:none; color:var(--s2); }
+tbody tr:hover { background:var(--page); }
+input[type=search] { background:var(--surface); border:1px solid var(--axis); border-radius:8px; padding:.35rem .6rem; }
+ul { list-style:none; margin:0; padding:0; max-height:420px; overflow-y:auto; }
+li { padding:.5rem 0; border-bottom:1px solid var(--grid); }
+a { color:var(--ink); }
+footer { max-width:1280px; margin:auto; padding:0 1rem 2rem; }
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>📈 Market Pulse</h1>
+    <p class="muted" id="status" role="status">Loading market data…</p>
+  </div>
+  <div class="row">
+    <button id="refresh" type="button">↻ Refresh</button>
+    <button id="theme" type="button">◐ Theme</button>
+    <button id="install" type="button" hidden>⤓ Install app</button>
+  </div>
+</header>
+
+<main>
+  <section class="tiles" id="tiles" aria-label="Market indices"></section>
+
+  <div class="grid">
+    <section class="panel" aria-labelledby="chart-title">
+      <div class="head">
+        <div>
+          <h2 id="chart-title">Chart</h2>
+          <p id="chart-sub" class="muted"></p>
+        </div>
+        <div class="row" id="ranges" role="group" aria-label="Time range"></div>
+      </div>
+      <div class="row" id="legend"></div>
+      <div id="chart" tabindex="0" aria-label="Price chart. Use left and right arrow keys to read values."></div>
+      <p class="muted">Pick any tile or row to chart it. “+” in the table adds up to two comparisons.</p>
+    </section>
+    <section class="panel" aria-labelledby="movers-title">
+      <h2 id="movers-title">Stock movers today</h2>
+      <p class="muted">Change from previous close</p>
+      <div id="movers"></div>
+    </section>
+  </div>
+
+  <div class="grid">
+    <section class="panel" aria-labelledby="table-title">
+      <div class="head">
+        <h2 id="table-title">Watchlist</h2>
+        <input type="search" id="search" placeholder="Search" aria-label="Search watchlist">
+      </div>
+      <div class="row" id="groups" role="group" aria-label="Asset group"></div>
+      <div class="scroll">
+        <table>
+          <thead><tr id="thead"></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="news-title">
+      <h2 id="news-title">Headlines</h2>
+      <ul id="news"></ul>
+    </section>
+  </div>
+
+  <section class="panel" aria-labelledby="live-title">
+    <h2 id="live-title">Live from other sources</h2>
+    <p class="muted">Crypto from CoinGecko (every minute) · FX reference rates from Frankfurter (daily)</p>
+    <div class="row" id="live">Loading…</div>
+  </section>
+</main>
+
+<footer class="muted">Sources: Yahoo Finance, CNBC, MarketWatch, CoinGecko, Frankfurter. Data is delayed and may be wrong or incomplete. For information only, not investment advice.</footer>
+
+<script>
+"use strict";
+const RANGES = { "1D": 0, "1M": 31, "3M": 92, "6M": 183, "1Y": 366 };
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+
+const state = { data: null, selected: "^GSPC", compare: [], range: "3M", group: "All", search: "",
+  sort: { key: "star", dir: -1 }, stars: new Set(load("stars", [])) };
+
+const find = (symbol) => state.data.quotes.find((q) => q.symbol === symbol);
+const change = (q) => (q.prev ? (q.price / q.prev - 1) * 100 : 0);
+const num = (v) => v.toLocaleString("en-US", { maximumFractionDigits: Math.abs(v) < 10 ? 4 : 2 });
+const pct = (v) => `<span class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "▲ +" : "▼ "}${v.toFixed(2)}%</span>`;
+
+function series(q) {
+  if (state.range === "1D") return q.intraday;
+  const from = Date.now() / 1000 - RANGES[state.range] * 86400;
+  return q.daily.filter(([t]) => t >= from);
+}
+
+function sparkline(points) {
+  if (points.length < 2) return "<svg></svg>";
+  const ys = points.map((p) => p[1]), lo = Math.min(...ys), span = Math.max(...ys) - lo || 1;
+  const d = ys.map((y, i) => `${i ? "L" : "M"}${(i / (ys.length - 1) * 100).toFixed(2)} ${(30 - (y - lo) / span * 28).toFixed(2)}`).join("");
+  return `<svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" stroke="var(--s1)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function renderTiles() {
+  $("#tiles").innerHTML = state.data.quotes.filter((q) => q.group === "Indices").map((q) =>
+    `<button type="button" class="tile ${q.symbol === state.selected ? "selected" : ""}" data-pick="${esc(q.symbol)}">
+      <span class="muted">${esc(q.name)}</span><b>${num(q.price)}</b>${pct(change(q))}${sparkline(q.intraday)}</button>`).join("");
+}
+
+/* One y axis: price for a single series, % change from the range start when comparing. */
+let plot = null;
+function renderChart() {
+  const picks = [state.selected, ...state.compare].map(find).filter(Boolean);
+  const comparing = picks.length > 1;
+  const lines = picks.map((q, i) => {
+    const raw = series(q);
+    return { q, color: `var(--s${i + 1})`, points: raw.map(([t, v]) => ({ t, v, y: comparing ? (v / raw[0][1] - 1) * 100 : v })) };
+  }).filter((l) => l.points.length > 1);
+
+  $("#chart-title").textContent = picks.map((q) => q.name).join(" vs ");
+  $("#chart-sub").textContent = comparing ? "Percentage change from the start of the range"
+    : picks[0] ? `${picks[0].symbol} · ${picks[0].currency} ${num(picks[0].price)}` : "";
+  $("#legend").innerHTML = comparing ? picks.map((q, i) =>
+    `<button type="button" ${i ? `data-remove="${esc(q.symbol)}"` : "disabled"}><span class="key" style="background:var(--s${i + 1})"></span>${esc(q.name)}${i ? " ×" : ""}</button>`).join("") : "";
+
+  const box = $("#chart");
+  if (!lines.length) { plot = null; box.innerHTML = '<p class="muted">No data for this range (the market may not have traded yet). Try 1M.</p>'; return; }
+  const W = Math.max(box.clientWidth, 280), H = 300, L = 62, R = 8, T = 10, B = 22;
+  const all = lines.flatMap((l) => l.points);
+  const t0 = Math.min(...all.map((p) => p.t)), t1 = Math.max(...all.map((p) => p.t));
+  let lo = Math.min(...all.map((p) => p.y)), hi = Math.max(...all.map((p) => p.y));
+  const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
+  const x = (t) => L + (t - t0) / (t1 - t0 || 1) * (W - L - R);
+  const y = (v) => T + (hi - v) / (hi - lo) * (H - T - B);
+  const fmtT = (t) => new Date(t * 1000).toLocaleString("en-GB", state.range === "1D"
+    ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", year: "2-digit" });
+
+  let svg = "";
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + (hi - lo) * i / 4;
+    svg += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${comparing ? v.toFixed(1) + "%" : num(v)}</text>`;
+  }
+  svg += `<text x="${L}" y="${H - 5}">${esc(fmtT(t0))}</text><text x="${W - R}" y="${H - 5}" text-anchor="end">${esc(fmtT(t1))}</text>`;
+  lines.forEach((l) => {
+    const d = l.points.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p.y).toFixed(1)}`).join("");
+    if (!comparing) svg += `<path d="${d}L${x(t1)} ${H - B}L${x(t0)} ${H - B}Z" fill="${l.color}" opacity=".1"/>`;
+    svg += `<path d="${d}" fill="none" stroke="${l.color}" stroke-width="2"/>`;
+  });
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" aria-hidden="true">${svg}<g id="cross"></g></svg><div id="tip" role="status" hidden></div>`;
+  plot = { lines, x, y, fmtT, comparing, W, L, R, T, H, B, t0, t1, index: lines[0].points.length - 1 };
+}
+
+function showPoint(t) {
+  if (!plot) return;
+  const nearest = (points) => points.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
+  const hits = plot.lines.map((l) => ({ l, p: nearest(l.points) }));
+  const at = hits[0].p, px = plot.x(at.t);
+  $("#cross").innerHTML = `<line x1="${px}" x2="${px}" y1="${plot.T}" y2="${plot.H - plot.B}" stroke="var(--axis)"/>` +
+    hits.map(({ l, p }) => `<circle cx="${plot.x(p.t)}" cy="${plot.y(p.y)}" r="4" fill="${l.color}" stroke="var(--surface)" stroke-width="2"/>`).join("");
+  const tip = $("#tip");
+  tip.hidden = false;
+  tip.innerHTML = `<div class="muted">${esc(plot.fmtT(at.t))}</div>` + hits.map(({ l, p }) =>
+    `<div><span class="key" style="background:${l.color}"></span>${esc(l.q.name)} <b>${num(p.v)}</b>${plot.comparing ? " " + pct(p.y) : ""}</div>`).join("");
+  tip.style.left = `${Math.min(Math.max(px + 10, 0), $("#chart").clientWidth - tip.offsetWidth)}px`;
+  plot.index = plot.lines[0].points.indexOf(at);
+}
+
+function renderMovers() {
+  const stocks = state.data.quotes.filter((q) => q.group === "Stocks").sort((a, b) => change(b) - change(a));
+  const max = Math.max(...stocks.map((q) => Math.abs(change(q))), 0.01);
+  $("#movers").innerHTML = stocks.map((q) => {
+    const c = change(q), w = Math.abs(c) / max * 50;
+    return `<button type="button" class="bar" data-pick="${esc(q.symbol)}" title="${esc(q.name)}: ${num(q.price)} ${esc(q.currency)}">
+      <span>${esc(q.name)}</span><span class="track"><span class="fill" style="width:${w}%;${c >= 0 ? "left:50%;border-radius:0 4px 4px 0;background:var(--up)" : `left:${50 - w}%;border-radius:4px 0 0 4px;background:var(--down)`}"></span></span>${pct(c)}</button>`;
+  }).join("");
+}
+
+const COLUMNS = [["star", "★"], ["name", "Name"], ["price", "Price"], ["chg", "Today"], ["year", "1 year"]];
+const yearChange = (q) => (q.daily.length ? (q.price / q.daily[0][1] - 1) * 100 : 0);
+const sortValue = { star: (q) => +state.stars.has(q.symbol), name: (q) => q.name, price: (q) => q.price, chg: change, year: yearChange };
+
+function renderTable() {
+  const groups = ["All", ...new Set(state.data.quotes.map((q) => q.group))];
+  $("#groups").innerHTML = groups.map((g) => `<button type="button" data-group="${esc(g)}" aria-pressed="${g === state.group}">${esc(g)}</button>`).join("");
+  $("#thead").innerHTML = COLUMNS.map(([key, label]) => {
+    const on = state.sort.key === key;
+    return `<th scope="col" aria-sort="${on ? (state.sort.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${key}">${label}${on ? (state.sort.dir > 0 ? " ↑" : " ↓") : ""}</button></th>`;
+  }).join("") + "<th scope='col'>Compare</th>";
+  const needle = state.search.toLowerCase(), value = sortValue[state.sort.key];
+  const rows = state.data.quotes
+    .filter((q) => (state.group === "All" || q.group === state.group) && `${q.name} ${q.symbol}`.toLowerCase().includes(needle))
+    .sort((a, b) => (value(a) > value(b) ? 1 : value(a) < value(b) ? -1 : 0) * state.sort.dir);
+  $("#tbody").innerHTML = rows.map((q) => {
+    const s = esc(q.symbol), star = state.stars.has(q.symbol), cmp = state.compare.includes(q.symbol);
+    return `<tr><td><button type="button" data-star="${s}" aria-pressed="${star}" aria-label="Favourite ${esc(q.name)}">${star ? "★" : "☆"}</button></td>
+      <td><button type="button" data-pick="${s}"><b>${esc(q.name)}</b> <span class="muted">${s}</span></button></td>
+      <td>${num(q.price)}</td><td>${pct(change(q))}</td><td>${pct(yearChange(q))}</td>
+      <td><button type="button" data-compare="${s}" aria-label="${cmp ? "Remove" : "Add"} ${esc(q.name)} comparison">${cmp ? "−" : "+"}</button></td></tr>`;
+  }).join("") || '<tr><td colspan="6">No matches</td></tr>';
+}
+
+function ago(seconds) {
+  const m = Math.max(0, Math.round(seconds / 60));
+  return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+}
+
+function renderStatus(failed) {
+  const age = (Date.now() - new Date(state.data.updated)) / 1000;
+  $("#status").textContent = `${failed || age > 3600 ? "⚠ " : ""}Snapshot taken ${ago(age)} (delayed data)${failed ? " · refresh failed" : ""}`;
+}
+
+function renderAll() {
+  renderStatus();
+  renderTiles();
+  renderChart();
+  renderMovers();
+  renderTable();
+  $("#ranges").innerHTML = Object.keys(RANGES).map((r) => `<button type="button" data-range="${r}" aria-pressed="${r === state.range}">${r}</button>`).join("");
+  $("#news").innerHTML = state.data.news.filter((n) => n.link.startsWith("https://")).map((n) =>
+    `<li><a href="${esc(n.link)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a><div class="muted">${esc(n.source)}${n.time ? " · " + ago(Date.now() / 1000 - n.time) : ""}</div></li>`).join("") || "<li>No headlines available.</li>";
+}
+
+async function refresh() {
+  try {
+    const res = await fetch("data/market.json", { cache: "no-store" });
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    const isNew = !state.data || data.updated !== state.data.updated;
+    state.data = data;
+    if (isNew) renderAll(); else renderStatus(); // unchanged data must not reset focus
+  } catch (error) {
+    console.warn(error);
+    if (state.data) renderStatus(true);
+    else $("#status").textContent = "⚠ Could not load market data. Serve this folder over HTTP after running fetch_data.py.";
+  }
+}
+
+async function refreshLive() {
+  const chip = (label, value, extra = "") => `<span class="panel">${esc(label)} <b>${esc(value)}</b> ${extra}</span>`;
+  const json = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  const [coins, fx] = await Promise.allSettled([
+    json("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd&include_24hr_change=true"),
+    json("https://api.frankfurter.dev/v1/latest?from=USD&to=SGD,EUR,GBP,JPY,CNY")]);
+  let html = "";
+  if (coins.status === "fulfilled") html += Object.entries(coins.value).map(([id, c]) =>
+    chip(id[0].toUpperCase() + id.slice(1), "$" + num(c.usd), pct(c.usd_24h_change ?? 0))).join("");
+  if (fx.status === "fulfilled") html += Object.entries(fx.value.rates).map(([ccy, rate]) => chip("USD/" + ccy, num(rate))).join("");
+  $("#live").innerHTML = html || "⚠ Live sources unavailable right now.";
+}
+
+document.addEventListener("click", (event) => {
+  const el = event.target.closest("button[data-pick],button[data-range],button[data-group],button[data-sort],button[data-star],button[data-compare],button[data-remove]");
+  if (!el || !state.data) return;
+  const { pick, range, group, sort, star, compare, remove } = el.dataset;
+  const kind = Object.keys(el.dataset)[0], key = el.dataset[kind];
+  if (pick) { state.selected = pick; state.compare = state.compare.filter((s) => s !== pick); }
+  if (range) state.range = range;
+  if (group) state.group = group;
+  if (sort) state.sort = { key: sort, dir: state.sort.key === sort ? -state.sort.dir : sort === "name" ? 1 : -1 };
+  if (star) { state.stars.has(star) ? state.stars.delete(star) : state.stars.add(star); save("stars", [...state.stars]); }
+  if (remove) state.compare = state.compare.filter((s) => s !== remove);
+  if (compare && compare !== state.selected) {
+    if (state.compare.includes(compare)) state.compare = state.compare.filter((s) => s !== compare);
+    else state.compare = [...state.compare, compare].slice(-2);
+  }
+  const inMovers = el.closest("#movers");
+  renderAll();
+  // restore keyboard focus, which re-rendering destroys
+  const again = [...document.querySelectorAll(`${inMovers ? "#movers " : ""}[data-${kind}]`)].find((b) => b.dataset[kind] === key);
+  if (again) again.focus({ preventScroll: true });
+});
+
+$("#chart").addEventListener("pointermove", (e) => {
+  if (!plot) return;
+  const px = (e.clientX - $("#chart").getBoundingClientRect().left) * plot.W / $("#chart").clientWidth;
+  showPoint(plot.t0 + (px - plot.L) / (plot.W - plot.L - plot.R) * (plot.t1 - plot.t0));
+});
+$("#chart").addEventListener("keydown", (e) => {
+  if (!plot || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  e.preventDefault();
+  const points = plot.lines[0].points;
+  showPoint(points[Math.min(points.length - 1, Math.max(0, plot.index + (e.key === "ArrowLeft" ? -1 : 1)))].t);
+});
+$("#search").addEventListener("input", (e) => { state.search = e.target.value; if (state.data) renderTable(); });
+$("#refresh").addEventListener("click", () => { refresh(); refreshLive(); });
+addEventListener("resize", () => { if (state.data) renderChart(); });
+
+const setTheme = (t) => { document.documentElement.dataset.theme = t; };
+setTheme(load("theme", matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+$("#theme").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  setTheme(next); save("theme", next);
+});
+
+let installPrompt = null;
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; $("#install").hidden = false; });
+$("#install").addEventListener("click", async () => { await installPrompt.prompt(); $("#install").hidden = true; });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(console.warn);
+
+refresh();
+refreshLive();
+setInterval(() => { refresh(); refreshLive(); }, 60000);
+</script>
+</body>
+</html>
